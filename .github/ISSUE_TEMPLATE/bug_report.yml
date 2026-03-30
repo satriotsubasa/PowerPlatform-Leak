@@ -1,0 +1,179 @@
+name: Bug Report / Feature Request
+description: Report a bug, request a feature, or ask a usage question for PowerPlatform-Leak
+title: '[BUG/REQUEST]: '
+labels: ['triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to open an issue for PowerPlatform-Leak. Please fill out the details below so the request can be reproduced and reviewed quickly.
+
+  - type: checkboxes
+    id: issue-search
+    attributes:
+      label: Prerequisites
+      description: Please confirm you have completed the following before submitting this issue
+      options:
+        - label: I have searched the existing issues and found no duplicates
+          required: true
+
+  - type: dropdown
+    id: issue-type
+    attributes:
+      label: Issue Type
+      description: What kind of request are you opening?
+      options:
+        - Bug Report
+        - Feature Request
+        - Question
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: A clear summary of the bug, question, or feature request.
+      placeholder: Describe the problem, request, or question...
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction-steps
+    attributes:
+      label: Steps to Reproduce (for bugs)
+      description: Please provide step-by-step instructions to reproduce the issue
+      placeholder: |
+        1. Go to...
+        2. Click on...
+        3. See error...
+    validations:
+      required: false
+
+  - type: textarea
+    id: expected-behavior
+    attributes:
+      label: Expected Behavior
+      description: What did you expect to happen instead?
+      placeholder: Describe what you expected to happen...
+    validations:
+      required: false
+
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser
+      description: Which browser are you using with the extension?
+      options:
+        - Edge
+        - Chrome
+        - Firefox
+        - Other
+      default: 1
+    validations:
+      required: true
+
+  - type: dropdown
+    id: operating-system
+    attributes:
+      label: Operating System
+      description: Which operating system are you using?
+      options:
+        - Windows
+        - Mac
+        - Linux
+    validations:
+      required: false
+
+  - type: dropdown
+    id: window-mode
+    attributes:
+      label: Window Mode
+      description: Are you using normal or incognito/private browsing mode?
+      options:
+        - Normal
+        - Incognito/Private
+    validations:
+      required: true
+
+  - type: dropdown
+    id: form-mode
+    attributes:
+      label: Form Mode (for form-related issues)
+      description: Are you using the modern UI or classic mode?
+      options:
+        - Modern UI
+        - Classic
+    validations:
+      required: true
+
+  - type: input
+    id: dynamics-version
+    attributes:
+      label: Dynamics 365 / Power Apps Version
+      description: What version of Dynamics 365 or Power Apps are you using, if known?
+      placeholder: e.g., 9.2.25073.00208
+    validations:
+      required: false
+
+  - type: dropdown
+    id: admin-status
+    attributes:
+      label: Admin Status
+      description: Are you testing as an admin or non-admin user?
+      options:
+        - Admin
+        - Non-admin
+    validations:
+      required: false
+
+  - type: dropdown
+    id: deployment-type
+    attributes:
+      label: Deployment Type
+      description: Is the target environment online or on-premise?
+      options:
+        - Online
+        - On-Premise
+    validations:
+      required: true
+
+  - type: dropdown
+    id: app-type
+    attributes:
+      label: App Type
+      description: What type of app are you using when the issue happens?
+      options:
+        - Model Driven App
+        - Custom Power Apps app
+        - Customer Service Workspace
+        - Other Multisession App
+    validations:
+      required: true
+
+  - type: input
+    id: entity-name
+    attributes:
+      label: Entity Name
+      description: If relevant, what table or entity were you working with?
+      placeholder: e.g., Account, Contact, Custom Entity
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional Context
+      description: Add anything else that would help investigate this, such as console errors, steps already tried, or environment notes.
+      placeholder: Any additional information that might help...
+    validations:
+      required: false
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots / Recordings
+      description: If applicable, attach screenshots or recordings. Blur any sensitive information before uploading.
+      placeholder: Drag and drop screenshots here or describe what you're seeing...
+    validations:
+      required: false

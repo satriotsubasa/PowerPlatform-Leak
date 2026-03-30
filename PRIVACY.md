@@ -1,0 +1,1 @@
+I do not collect any information from the extension users. The extension is open source.
