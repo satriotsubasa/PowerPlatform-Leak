@@ -47,7 +47,7 @@ export interface UseImpersonationReturn {
   stopImpersonation: () => Promise<void>;
   searchUsers: (query: string) => void;
   clearError: () => void;
-  checkImpersonationStatus: (tabId?: number) => Promise<void>;
+  checkImpersonationStatus: (tabId?: number) => Promise<UserToImpersonate | null>;
   retryPrivilegeCheck: () => void;
 }
 
@@ -131,57 +131,73 @@ export const useImpersonation = (): UseImpersonationReturn => {
     const MAX_RETRIES = 3;
     const RETRY_DELAY = 1000; // 1 second
 
-    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-      try {
-        let tab: chrome.tabs.Tab | undefined;
-        if (typeof tabId === 'number') {
-          try {
-            tab = await chrome.tabs.get(tabId);
-          } catch (e) {
-            tab = undefined;
+    try {
+      for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+        try {
+          let tab: chrome.tabs.Tab | undefined;
+          if (typeof tabId === 'number') {
+            try {
+              tab = await chrome.tabs.get(tabId);
+            } catch (e) {
+              tab = undefined;
+            }
+          } else {
+            const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
+            tab = t;
           }
-        } else {
-          const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
-          tab = t;
-        }
 
-        const response = await messageService.sendMessage('admin:get-impersonation-status', {
-          tabId: tab?.id,
-          tabUrl: tab?.url,
-        });
+          const response = await messageService.sendMessage('admin:get-impersonation-status', {
+            tabId: tab?.id,
+            tabUrl: tab?.url,
+          });
 
-        if (response.success && response.data) {
-          setImpersonatedUser(response.data as UserToImpersonate);
-          setIsImpersonating(true);
-        } else {
+          if (response.success && response.data) {
+            const activeUser = response.data as UserToImpersonate;
+            setImpersonatedUser(activeUser);
+            setIsImpersonating(true);
+            return activeUser;
+          }
+
           // Covers cases where the message is sent successfully but logic fails,
           // or the user is simply not impersonating. No retry needed here.
           setIsImpersonating(false);
           setImpersonatedUser(null);
-        }
-        setIsCheckingStatus(false);
-        return; // Success, exit the function
-      } catch (error) {
-        console.error(`Attempt ${attempt} to check impersonation status failed:`, error);
-        if (attempt === MAX_RETRIES) {
-          // All retries have failed
-          setIsImpersonating(false);
-          setImpersonatedUser(null);
-        } else {
+          return null;
+        } catch (error) {
+          console.error(`Attempt ${attempt} to check impersonation status failed:`, error);
+          if (attempt === MAX_RETRIES) {
+            // All retries have failed
+            setIsImpersonating(false);
+            setImpersonatedUser(null);
+            return null;
+          }
+
           // Wait before the next attempt
           await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
         }
-      } finally {
-        setIsCheckingStatus(false);
       }
+    } finally {
+      setIsCheckingStatus(false);
     }
+
+    return null;
   }, []);
 
-  const debouncedCheckStatus = useCallback(
+  const refreshImpersonationContext = useCallback(
+    async (tabId?: number) => {
+      const activeUser = await checkImpersonationStatus(tabId);
+      if (!activeUser) {
+        await checkImpersonationPrivilege();
+      }
+    },
+    [checkImpersonationPrivilege, checkImpersonationStatus]
+  );
+
+  const debouncedRefreshContext = useCallback(
     debounce((tabId?: number) => {
-      checkImpersonationStatus(tabId);
+      void refreshImpersonationContext(tabId);
     }, 200),
-    [checkImpersonationStatus]
+    [refreshImpersonationContext]
   );
 
   const reloadCurrentTab = useCallback(async () => {
@@ -189,12 +205,12 @@ export const useImpersonation = (): UseImpersonationReturn => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (tab.id) {
         await chrome.tabs.reload(tab.id, { bypassCache: true });
-        checkImpersonationStatus();
+        void refreshImpersonationContext(tab.id);
       }
     } catch (reloadError) {
       console.error('Failed to reload tab:', reloadError);
     }
-  }, [checkImpersonationStatus]);
+  }, [refreshImpersonationContext]);
 
   const startImpersonation = useCallback(
     async (user: UserToImpersonate) => {
@@ -310,27 +326,18 @@ export const useImpersonation = (): UseImpersonationReturn => {
   const retryPrivilegeCheck = useCallback(() => {
     // Reset privilege state and retry the check
     setHasImpersonationPrivilege(null);
-    checkImpersonationPrivilege();
+    void checkImpersonationPrivilege();
   }, [checkImpersonationPrivilege]);
 
-  // Check impersonation privilege on mount
+  // Keep active-session state in sync even if the impersonated user lacks the privilege.
   useEffect(() => {
-    checkImpersonationPrivilege();
-  }, [checkImpersonationPrivilege]);
-
-  // Set up status checking and tab listeners when user has privilege
-  useEffect(() => {
-    if (!hasImpersonationPrivilege) {
-      return;
-    }
-
-    // Initial check. The retry logic within handles background script startup delays.
-    checkImpersonationStatus();
+    // Initial refresh. Status check runs first so an existing impersonation stays stoppable.
+    void refreshImpersonationContext();
 
     // Tab activation listener — always check the tab's impersonation status
     const handleTabActivated = async (activeInfo: chrome.tabs.TabActiveInfo) => {
       try {
-        debouncedCheckStatus(activeInfo.tabId);
+        debouncedRefreshContext(activeInfo.tabId);
       } catch (error) {
         console.error('Error handling tab activation in impersonation:', error);
       }
@@ -343,7 +350,7 @@ export const useImpersonation = (): UseImpersonationReturn => {
       tab: chrome.tabs.Tab
     ) => {
       if (changeInfo.url && tab.active) {
-        debouncedCheckStatus(tabId);
+        debouncedRefreshContext(tabId);
       }
     };
 
@@ -354,7 +361,7 @@ export const useImpersonation = (): UseImpersonationReturn => {
       tab: chrome.tabs.Tab
     ) => {
       if (changeInfo.status === 'complete' && tab.active) {
-        debouncedCheckStatus(tabId);
+        debouncedRefreshContext(tabId);
       }
     };
 
@@ -367,7 +374,7 @@ export const useImpersonation = (): UseImpersonationReturn => {
       chrome.tabs.onUpdated.removeListener(handleTabUpdated);
       chrome.tabs.onUpdated.removeListener(handleTabCompleted);
     };
-  }, [hasImpersonationPrivilege, checkImpersonationStatus, debouncedCheckStatus]);
+  }, [debouncedRefreshContext, refreshImpersonationContext]);
 
   return {
     // Privilege state

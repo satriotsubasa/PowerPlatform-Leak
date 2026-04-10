@@ -71,7 +71,7 @@ const ImpersonationStatusBanner: React.FC<ImpersonationStatusBannerProps> = ({
             variant='caption'
             sx={{ opacity: 0.85, color: 'text.secondary' }}
           >
-            Switching, suspending or refreshing tabs might stop impersonation.
+            The session stays scoped to this browser tab until you stop it.
           </Typography>
           <Typography
             component='div'

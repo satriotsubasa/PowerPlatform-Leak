@@ -8,6 +8,22 @@ export interface TabImpersonation {
   createdAt: number;
 }
 
+interface PersistedImpersonationRecord {
+  user: ImpersonationUser;
+  tabId: number;
+  ruleId: number;
+  hostname: string;
+  createdAt: number;
+}
+
+interface StorageAreaLike {
+  get(keys?: string[] | string | null): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+  remove?(keys: string[] | string): Promise<void>;
+}
+
+const IMPERSONATION_STORAGE_KEY = 'powerplatform_leak_active_impersonations';
+
 export class ImpersonationService {
   // Track by tab ID for session rules
   private tabImpersonations: Map<number, TabImpersonation> = new Map();
@@ -38,8 +54,10 @@ export class ImpersonationService {
       this.tabImpersonations.clear();
 
       const sessionRules = await chrome.declarativeNetRequest.getSessionRules();
+      const persistedImpersonations = await this.loadPersistedImpersonations();
       if (!sessionRules || sessionRules.length === 0) {
         this.nextRuleId = 1;
+        await this.persistImpersonations();
         return;
       }
 
@@ -82,13 +100,24 @@ export class ImpersonationService {
           }
 
           if (tabId && callerObjectId) {
+            const persisted = persistedImpersonations.get(tabId);
+            const persistedUser =
+              persisted?.user?.azureactivedirectoryobjectid === callerObjectId
+                ? persisted.user
+                : null;
             const impersonation = {
-              user: { azureactivedirectoryobjectid: callerObjectId, fullname: 'Unknown' } as any,
+              user: persistedUser ?? {
+                systemuserid: '',
+                azureactivedirectoryobjectid: callerObjectId,
+                fullname: 'Unknown',
+                internalemailaddress: '',
+                domainname: '',
+              },
               tabId,
               ruleId: id,
-              hostname,
-              createdAt: Date.now(),
-            } as TabImpersonation;
+              hostname: hostname || persisted?.hostname || '',
+              createdAt: persisted?.createdAt ?? Date.now(),
+            } satisfies TabImpersonation;
 
             this.tabImpersonations.set(tabId, impersonation);
           }
@@ -104,6 +133,8 @@ export class ImpersonationService {
         'impersonations, nextRuleId=',
         this.nextRuleId
       );
+
+      await this.persistImpersonations();
 
       // Rebuild action badges for reconstructed impersonations
       for (const [tabId, imp] of this.tabImpersonations.entries()) {
@@ -170,6 +201,7 @@ export class ImpersonationService {
 
     // Create Chrome session rule scoped to this tab
     await this.createSessionRule(impersonation);
+    await this.persistImpersonations();
 
     // Set extension action badge (initials) for this tab
     try {
@@ -262,13 +294,8 @@ export class ImpersonationService {
    */
   async initializeOnStartup(): Promise<void> {
     try {
-      // Clear existing session rules and memory - session rules may persist across browser restarts
-      await this.clearAllSessionRules();
-      this.tabImpersonations.clear();
-      // Reset rule ID counter to avoid conflicts with orphaned rules
-      this.nextRuleId = 1;
-
-      console.log('✅ ImpersonationService initialized on startup - all previous state cleared');
+      await this.reconstructFromExistingSessionRules();
+      console.log('✅ ImpersonationService initialized on startup - existing state restored');
     } catch (error) {
       console.error('Error initializing impersonation on startup:', error);
     }
@@ -306,6 +333,7 @@ export class ImpersonationService {
 
       // Remove from memory
       this.tabImpersonations.delete(tabId);
+      await this.persistImpersonations();
 
       // Clear action badge for this tab
       try {
@@ -477,6 +505,7 @@ export class ImpersonationService {
 
       this.tabImpersonations.clear();
       this.nextRuleId = 1;
+      await this.persistImpersonations();
     } catch (error) {
       console.error('Error clearing session rules:', error);
       // If there's an error, try to clear them individually
@@ -523,6 +552,74 @@ export class ImpersonationService {
       }
       this.tabImpersonations.clear();
       this.nextRuleId = 1;
+      await this.persistImpersonations();
+    }
+  }
+
+  private getStorageArea(): StorageAreaLike | null {
+    if (typeof chrome === 'undefined' || !chrome.storage) {
+      return null;
+    }
+
+    const storage = chrome.storage as typeof chrome.storage & {
+      session?: StorageAreaLike;
+    };
+
+    return storage.session ?? storage.local ?? null;
+  }
+
+  private async loadPersistedImpersonations(): Promise<Map<number, PersistedImpersonationRecord>> {
+    try {
+      const storageArea = this.getStorageArea();
+      if (!storageArea) {
+        return new Map();
+      }
+
+      const result = await storageArea.get([IMPERSONATION_STORAGE_KEY]);
+      const rawRecords = result[IMPERSONATION_STORAGE_KEY];
+      if (!rawRecords || typeof rawRecords !== 'object') {
+        return new Map();
+      }
+
+      return new Map(
+        Object.entries(rawRecords as Record<string, PersistedImpersonationRecord>)
+          .map(([tabId, record]) => [Number(tabId), record] as const)
+          .filter(([tabId, record]) => Number.isInteger(tabId) && Boolean(record?.user))
+      );
+    } catch (error) {
+      console.warn('Could not load persisted impersonations:', error);
+      return new Map();
+    }
+  }
+
+  private async persistImpersonations(): Promise<void> {
+    try {
+      const storageArea = this.getStorageArea();
+      if (!storageArea) {
+        return;
+      }
+
+      const persistedRecords = Array.from(this.tabImpersonations.values()).reduce<
+        Record<string, PersistedImpersonationRecord>
+      >((records, impersonation) => {
+        records[String(impersonation.tabId)] = {
+          user: impersonation.user,
+          tabId: impersonation.tabId,
+          ruleId: impersonation.ruleId,
+          hostname: impersonation.hostname,
+          createdAt: impersonation.createdAt,
+        };
+        return records;
+      }, {});
+
+      if (Object.keys(persistedRecords).length === 0 && typeof storageArea.remove === 'function') {
+        await storageArea.remove(IMPERSONATION_STORAGE_KEY);
+        return;
+      }
+
+      await storageArea.set({ [IMPERSONATION_STORAGE_KEY]: persistedRecords });
+    } catch (error) {
+      console.warn('Could not persist impersonations:', error);
     }
   }
 }

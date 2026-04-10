@@ -90,22 +90,31 @@ const Impersonation: React.FC<ImpersonationProps> = ({ compact = false }) => {
               </Typography>
             </Box>
 
-            {hasImpersonationPrivilege === false ? (
+            {isImpersonating ? (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                {isCheckingStatus && <CircularProgress size={compact ? 14 : 16} />}
+                <Chip
+                  label='Active'
+                  color='success'
+                  size={compact ? 'small' : 'medium'}
+                  sx={{
+                    bgcolor: theme => alpha(theme.palette.success.main, 0.14),
+                    color: theme => theme.palette.success.dark,
+                  }}
+                />
+              </Box>
+            ) : hasImpersonationPrivilege === false ? (
               <Chip label='Privilege required' color='error' size={compact ? 'small' : 'medium'} />
             ) : hasImpersonationPrivilege === true ? (
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 {isCheckingStatus && <CircularProgress size={compact ? 14 : 16} />}
                 <Chip
-                  label={isImpersonating ? 'Active' : 'Inactive'}
-                  color={isImpersonating ? 'success' : 'default'}
+                  label='Inactive'
+                  color='default'
                   size={compact ? 'small' : 'medium'}
                   sx={{
-                    bgcolor: theme =>
-                      isImpersonating
-                        ? alpha(theme.palette.success.main, 0.14)
-                        : alpha(theme.palette.primary.main, 0.08),
-                    color: theme =>
-                      isImpersonating ? theme.palette.success.dark : theme.palette.text.primary,
+                    bgcolor: theme => alpha(theme.palette.primary.main, 0.08),
+                    color: theme => theme.palette.text.primary,
                   }}
                 />
               </Box>
@@ -119,13 +128,13 @@ const Impersonation: React.FC<ImpersonationProps> = ({ compact = false }) => {
           </Box>
 
           <PrivilegeWarning
-            show={hasImpersonationPrivilege === false}
+            show={hasImpersonationPrivilege === false && !isImpersonating}
             onRetry={retryPrivilegeCheck}
             isRetrying={isCheckingPrivilege}
             compact={compact}
           />
 
-          {(hasImpersonationPrivilege === true || isImpersonating) && (
+          {(isImpersonating || hasImpersonationPrivilege === true) && (
             <>
               <ImpersonationStatusBanner
                 isImpersonating={isImpersonating}
